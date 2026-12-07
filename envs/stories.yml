@@ -1,0 +1,21 @@
+# STORIES (Huizing, Peyré & Cantini) — https://github.com/cantinilab/stories
+# stories-jax 0.1.1 pins jax/jaxlib 0.4.26, flax 0.8.2, ott-jax 0.4.6, anndata ^0.10.7.
+# jax[cuda12] brings the CUDA wheels. On a node without a GPU, this JAX version fails
+# instead of falling back; run_stories.py --device auto sets JAX_PLATFORMS=cpu there.
+# pandas/scipy/scikit-learn are pinned: unpinned, pip picks pandas 3, which anndata 0.10 predates.
+name: stories
+channels:
+  - conda-forge
+dependencies:
+  - python=3.11
+  - pip
+  - pip:
+      - stories-jax==0.1.1
+      - jax[cuda12]==0.4.26
+      - numpy==1.26.4
+      - pandas==2.2.3
+      - scipy==1.13.1
+      - scikit-learn==1.6.1
+      - anndata==0.10.9
+      - scanpy==1.10.4
+      - h5py

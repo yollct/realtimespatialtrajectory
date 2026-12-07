@@ -1,0 +1,25 @@
+# SOCS (Bryan, Farhi & Cleary 2025) — https://github.com/algo-bio-lab/SOCS
+# SOCS is not pip-installable: run_socs.py imports socs.ot from --socs-repo
+# (default /nfs/data3/mopitas/tools/SOCS, commit bbf474a).
+#
+# Only what the solver (socs/ot) and our wrapper need, at the versions the repo's
+# socs_env.yaml pins. Left out: diffxpy, squidpy, scvelo, shapely, louvain, jupyter;
+# they serve socs.analysis and the notebooks, which run_socs.py does not import.
+# POT is added: socs/ot/socs_model.py imports ot.gromov, socs_env.yaml omits it.
+name: socs
+channels:
+  - conda-forge
+dependencies:
+  - python=3.9
+  - pip
+  - pip:
+      - numpy==1.26.4
+      - pandas==2.2.2
+      - scipy==1.13.1
+      - scikit-learn==1.4.2
+      - anndata==0.10.5
+      - scanpy==1.10.3
+      - h5py
+      - torch==2.5.1
+      - pot==0.9.5
+      - fugw==0.1.1
