@@ -88,3 +88,6 @@ How each method produces the coupling:
   does not do yet.
 - PC counts follow each method's own examples: SOCS 50, STORIES 20 (`--n-pcs`).
 - Coordinates are in atlas units, not µm.
+
+## Methods
+- [https://www.nature.com/articles/s41592-025-02855-4](STORIES)
