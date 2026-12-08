@@ -53,6 +53,7 @@ if missing:
   sys.exit(f"{args.input} lacks {', '.join(missing)}")
 time = adata.obs["time"].to_numpy(dtype=float)
 times = np.sort(np.unique(time))
+print(f"Found {len(times)} timepoints: {', '.join(map(str, times))}", flush=True)
 if len(times) < 2:
   sys.exit(f"Need at least two timepoints, got {times}")
 

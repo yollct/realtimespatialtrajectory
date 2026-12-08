@@ -1,5 +1,8 @@
 """Run the whole benchmark on one dataset: split, methods, controls and metrics.
 
+The dataset is the Stereo-seq mouse embryo atlas (E9.5 to E16.5). The cells of one timepoint
+are held out, and methods predict their tissue annotation from the other timepoints.
+
 Every step is a separate script that reads and writes files, so that each one can be run
 (and debugged) on its own. Run from the root of the repository, after fetching the dataset:
 
@@ -15,7 +18,10 @@ from pathlib import Path
 
 import pandas as pd
 
-dataset = "resources_test/common/cxg_mouse_pancreas_atlas/dataset.anndata.zarr"
+dataset = "data/stereoseq_mouseembryo_anndata.zarr"
+# the full dataset has 520,815 cells: develop on a stratified subsample
+cells_per_timepoint = 1000
+test_timepoint = "E12.5"
 out = Path("output/python")
 out.mkdir(parents=True, exist_ok=True)
 
@@ -34,8 +40,10 @@ def run(script, **arguments):
 
 
 run(
-  "data_processors/process_dataset.py",
+  "data_processors/process_stereoseq_mouseembryo.py",
   input=dataset,
+  cells_per_timepoint=cells_per_timepoint,
+  test_timepoint=test_timepoint,
   output_train=out / "train.anndata.zarr",
   output_test=out / "test.anndata.zarr",
   output_solution=out / "solution.anndata.zarr",

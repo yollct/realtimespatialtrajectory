@@ -4,3 +4,5 @@ __pycache__/
 .Rhistory
 /resources_test
 .DS_Store
+/data
+tools/SOCS
