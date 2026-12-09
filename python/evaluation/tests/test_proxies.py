@@ -103,3 +103,18 @@ def test_same_label_mass():
   value, absent = px.same_label_mass(P, ["A", "B", "A"], ["A", "C"])
   assert np.isclose(value, (0.25 + 0.0) / 2)  # empty rows skipped
   assert absent == 1  # B is not among the target labels
+
+
+def test_effective_targets_identity_and_uniform():
+  assert np.isclose(px.effective_targets(np.eye(5)), 1.0)
+  assert np.isclose(px.effective_targets(np.full((3, 8), 1 / 8)), 8.0)
+  assert px.effective_targets(np.zeros((2, 2))) is None
+
+
+def test_expression_knn_and_distance_correlation_identity():
+  # the transcriptomic proxies (PX13-PX15) reuse knn_overlap and geometry_correlation on PCA coordinates
+  rng = np.random.default_rng(5)
+  q = rng.normal(size=(40, 50))
+  bary = px.barycentres(np.eye(40), q)
+  assert np.isclose(px.knn_overlap(q, bary, 15)[0], 1.0)
+  assert np.isclose(px.geometry_correlation(q, bary)["spearman"], 1.0)

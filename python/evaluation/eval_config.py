@@ -1,4 +1,4 @@
-"""Paths, the runs to evaluate and the fixed choices of the evaluation. See README.md."""
+"""Paths, the mappings to evaluate and the fixed choices of the evaluation. See README.md."""
 
 from dataclasses import dataclass
 from pathlib import Path
@@ -8,6 +8,7 @@ TRAJECTORY_DIR = REPO / "output" / "python" / "trajectory"
 INPUT = TRAJECTORY_DIR / "input.anndata.zarr"
 OUT_DIR = REPO / "output" / "python" / "evaluation"
 STVCR_STATES_DIR = OUT_DIR / "stvcr_states"
+STORIES_FGW_DIR = OUT_DIR / "stories_fgw"
 
 # the 1,000 cells per timepoint drawn with seed 0 by python/data_processors/process_stereoseq_mouseembryo.py
 SAMPLE_ID = "mosta_1000_per_timepoint_seed0"
@@ -15,29 +16,34 @@ SAMPLE_ID = "mosta_1000_per_timepoint_seed0"
 
 @dataclass(frozen=True)
 class Run:
-  """A saved celltransition output under TRAJECTORY_DIR."""
+  """A saved celltransition output: root / folder / celltransition.anndata.zarr."""
 
+  root: Path
   folder: str
   method: str
   config: str
   role: str  # "method" or "control"
+  group: str  # "main" or "supplementary"
 
 
-# native mappings: the coupling each pipeline saved. Keyed by folder, because the moscot rerun
-# still says method_id "moscot" in its uns.
+# main: one mapping per method, the coupling each method's own procedure gives, plus the random control.
+# The moscot rerun still says method_id "moscot" in its uns, so runs are keyed by folder.
 RUNS = (
-  Run("socs", "socs", "native", "method"),
-  Run("moscot_eps0.01", "moscot", "native_eps0.01", "method"),
-  Run("stvcr", "stvcr", "native", "method"),
-  Run("stories", "stories", "native", "method"),
-  Run("random_transition", "random_transition", "native", "control"),
+  Run(TRAJECTORY_DIR, "socs", "socs", "native", "method", "main"),
+  Run(TRAJECTORY_DIR, "moscot_eps0.01", "moscot", "native_eps0.01", "method", "main"),
+  Run(TRAJECTORY_DIR, "stvcr", "stvcr", "native", "method", "main"),
+  Run(OUT_DIR, "stories_fgw", "stories", "fgw", "method", "main"),
+  Run(TRAJECTORY_DIR, "random_transition", "random_transition", "native", "control", "main"),
+  # supplementary ablations: never in the main tables, figures or the shared-bin definition
+  Run(TRAJECTORY_DIR, "stories", "stories", "cellrank", "method", "supplementary"),
+  Run(OUT_DIR, "stories_fgw_ode10", "stories", "fgw_ode10", "method", "supplementary"),
 )
 EXCLUDED_RUNS = {
   "moscot": "the team default (epsilon=0.001) converged on none of the 7 intervals (costs went to "
   "-inf); evaluated with the converged epsilon=0.01 rerun in moscot_eps0.01 instead",
 }
 
-# the shared expression-only OT adapter, applied to the predicted states of these methods
+# the expression-only OT adapter of v1, now a supplementary ablation
 ADAPTER_METHODS = ("stories", "stvcr")
 ADAPTER_ID = "expr_ot_emd_uniform"
 ADAPTER_CONFIG = "adapter"

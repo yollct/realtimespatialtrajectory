@@ -10,13 +10,16 @@ import pandas as pd
 
 STATUSES = ("ok", "not_available", "not_applicable", "failed")
 
-# the spec's suggested columns, plus row_subset (which source cells) and metric_class
+# the spec's suggested columns, plus row_subset (which source cells), metric_class, group (main or
+# supplementary) and analysis (population reconstruction or held-out forecast)
 COLUMNS = [
   "method", "config", "seed", "sample_id", "source_time", "target_time", "horizon_steps",
   "elapsed_time", "metric_id", "metric_name", "value", "direction", "status", "reference_type",
   "n_eligible", "n_evaluated", "coverage", "retained_mass", "units", "adapter", "reason",
-  "row_subset", "metric_class",
+  "row_subset", "metric_class", "group", "analysis",
 ]
+RECONSTRUCTION = "population_reconstruction"  # the target day was in the data the method was fit on
+FORECAST = "heldout_forecast"  # the target day was held out of training (PCA/HVG basis not held out)
 
 NO_ANCESTRY = (
   "MOSTA sections are destructive, unpaired snapshots of different embryos: no cell-level "
@@ -76,8 +79,33 @@ PROXIES = [
   ("PX11", "domain_coherence_reverse_mean_proxy", "effective number of labels",
    "mean over target labels of exp(entropy) of their ancestor-label distribution"),
   ("PX12", "domain_coherence_reverse_median_proxy", "effective number of labels", "median of the same"),
+  ("PX13", "expression_knn_preservation_proxy", "fraction",
+   "PX03 in expression: overlap of the k=15 nearest sources in X_pca (50 PCs) and the k nearest expression barycentres"),
+  ("PX14", "expression_distance_corr_pearson_proxy", "correlation",
+   "Pearson r of pairwise source distances in X_pca (50 PCs) vs pairwise distances of the expression barycentres"),
+  ("PX15", "expression_distance_corr_spearman_proxy", "correlation", "Spearman rho of the same distances"),
+  ("PX16", "gene_consistency_proxy", "median Pearson r over genes",
+   "per HVG detected in >=5% of bins on both days: Pearson r over sources of own expression vs descendants' mean expression; median"),
+  ("PX17", "marker_retention_proxy", "regression slope",
+   "sum s*d / sum s^2 over (tissue, marker) of the source day: s = source specificity, d = descendants' specificity; 1 identity, 0 uniform"),
+  ("PX18", "marker_agreement_proxy", "correlation",
+   "Pearson r of the descendants' marker specificity vs the observed specificity of the same tissue on the target day (uses target labels)"),
+  ("DX01", "effective_targets_per_source", "effective number of target cells",
+   "mean over sources of exp(entropy) of the row: how diffuse the mapping is (read barycentre metrics with it)"),
 ]
 PROXY_BY_ID = {p[0]: p for p in PROXIES}
+
+# direct predictions of STORIES and stVCR, before any matching (run_direct_predictions.py); lower = closer
+DIRECT_METRICS = [
+  ("DP01", "w2_expression_direct", "shared-space units (20 PCs / 32.158)",
+   "exact 2-Wasserstein distance between the predicted and the observed states of the target day"),
+  ("DP02", "w2_expression_direct_scaled", "W2 / RMS spread of the observed target",
+   "DP01 divided by the observed target's RMS spread, the scaling of python/metrics/extrapolation.py (w_expression)"),
+  ("DP03", "mmd2_expression_direct", "squared MMD",
+   "unbiased weighted squared MMD, mean of Gaussian kernels at 0.5, 1, 2 x one global sigma"),
+  ("DP04", "w2_expression_direct_half", "shared-space units (20 PCs / 32.158)",
+   "W2 of a half-size sample of the predictions vs half of the target, mean over 10 seeded splits; floor = half vs half"),
+]
 
 
 def availability_table():
@@ -93,6 +121,11 @@ def availability_table():
     rows.append(dict(metric_id=metric_id, metric_name=name, direction="descriptive",
                      required_reference="none (descriptive proxy; not a substitute for missing accuracy)",
                      available=True, status="computed", decision="computed", blocker=definition))
+  for metric_id, name, units, definition in DIRECT_METRICS:
+    rows.append(dict(metric_id=metric_id, metric_name=name, direction="lower",
+                     required_reference="the observed target day (population level, no cell correspondence)",
+                     available=True, status="computed (STORIES, stVCR); not_applicable (SOCS, moscot: no dynamics)",
+                     decision="computed", blocker=definition))
   return pd.DataFrame(rows)
 
 
@@ -116,9 +149,9 @@ def summarise(long_df):
 
   Only ok rows count; n_ok and n_total say how many intervals that is. One run per method
   (one computational seed, one biological sample), so the spread is over intervals only."""
-  proxies = long_df[long_df["metric_class"] == "proxy"].copy()
+  proxies = long_df[long_df["metric_class"].isin(["proxy", "diagnostic"])].copy()
   proxies["ok"] = proxies["status"] == "ok"
-  keys = ["method", "config", "adapter", "row_subset", "metric_id", "metric_name", "horizon_steps"]
+  keys = ["group", "method", "config", "adapter", "row_subset", "metric_id", "metric_name", "horizon_steps"]
   rows = []
   for key, group in proxies.groupby(keys, dropna=False, sort=True):
     values = group.loc[group["ok"], "value"].astype(float)
@@ -134,6 +167,8 @@ def summarise(long_df):
       "min": values.min() if len(values) else np.nan,
       "max": values.max() if len(values) else np.nan,
       "mean_coverage": group["coverage"].astype(float).mean(),
+      "min_coverage": group["coverage"].astype(float).min(),
       "mean_retained_mass": group["retained_mass"].astype(float).mean(),
+      "min_retained_mass": group["retained_mass"].astype(float).min(),
     })
   return pd.DataFrame(rows)

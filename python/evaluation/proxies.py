@@ -164,3 +164,14 @@ def same_label_mass(P, src_labels, tgt_labels):
   same = (P * (src_labels[:, None] == tgt_labels[None, :])).sum(axis=1)
   absent = int((~np.isin(src_labels[has_mass], tgt_labels)).sum())
   return float((same[has_mass] / mass[has_mass]).mean()), absent
+
+
+def effective_targets(P):
+  """Mean over rows with mass of exp(entropy) of the row: how many targets a source spreads over (DX01)."""
+  mass = P.sum(axis=1)
+  rows = P[mass > 0] / mass[mass > 0, None]
+  if not len(rows):
+    return None
+  with np.errstate(divide="ignore", invalid="ignore"):
+    entropy = -np.where(rows > 0, rows * np.log(rows), 0.0).sum(axis=1)
+  return float(np.exp(entropy).mean())

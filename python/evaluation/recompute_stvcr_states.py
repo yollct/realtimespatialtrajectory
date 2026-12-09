@@ -14,7 +14,14 @@ The whole pipeline runs twice, to check it is deterministic, and the recomputed 
 compared with the saved one (checks V1-V4, see README.md). Nothing is written into the run
 directory. Run in the stvcr environment, on CPU:
 
-    CUDA_VISIBLE_DEVICES= tools/envs/stvcr/bin/python python/evaluation/recompute_stvcr_states.py
+    CUDA_VISIBLE_DEVICES= tools/envs/stvcr/bin/python python/evaluation/recompute_stvcr_states.py --direct
+
+With --direct it also writes the states for the direct-prediction metrics (stvcr_direct_states.npz):
+  reconstruction  the celltransition model pushes every day to every later day (h = 1..7);
+                  check V5: its h = 1 pushes equal the states above
+  forecast        the extrapolation model (trained without E16.5) is rebuilt the same way, with
+                  its own saved model and rigid transformation, and pushes every earlier day to
+                  E16.5; check V6: it reproduces the saved E16.5 prediction and weights
 
 Exit code 0 = pass, 2 = warn, 1 = fail.
 """
@@ -39,6 +46,7 @@ parser.add_argument("--run_dir", default=str(cfg.TRAJECTORY_DIR / "stvcr"))
 parser.add_argument("--stvcr_repo", default=str(cfg.REPO / "tools" / "stVCR"))
 parser.add_argument("--outdir", default=str(cfg.STVCR_STATES_DIR))
 parser.add_argument("--threads", type=int, default=8)
+parser.add_argument("--direct", action="store_true", help="also push every day to every later day (direct predictions)")
 args = parser.parse_args()
 
 os.environ.setdefault("CUDA_VISIBLE_DEVICES", "")
@@ -155,12 +163,65 @@ v4_strict = all(
 checks["V4_coupling_reproduced"] = v4_strict
 min_support = min(c["rows_identical_support"] for c in comparison.values())
 
-if all(checks.values()):
+core = {k: v for k, v in checks.items() if not k.startswith(("V5", "V6"))}
+if all(core.values()):
   status = "pass"
-elif all(v for k, v in checks.items() if not k.startswith("V4")) and min_support >= 0.995:
+elif all(v for k, v in core.items() if not k.startswith("V4")) and min_support >= 0.995:
   status = "warn"
 else:
   status = "fail"
+
+# ---- direct predictions: every start day to every later day, and the held-out forecast ---------
+direct = {}
+if args.direct:
+  train, model, _, t_origin_ct = captured["train"]
+  z_obs = np.hstack([train.obsm["X_spatial_aligned"], train.obsm["X_gene_input"]])
+  sd = train.obsm["X_spatial_aligned"].shape[1]
+  days = np.unique(times)
+  arrays = {}
+  v5_diff = 0.0
+  for s in days[:-1]:
+    src = common.cells_at(adata, s)
+    arrays[f"src__celltransition__{s:g}"] = src
+    for t in days[days > s]:
+      z_end, logw = original_push(model, z_obs[src], s - t_origin_ct, t - t_origin_ct, params["predict_batch"])
+      arrays[f"celltransition__dopri5__{s:g}__{t:g}"] = z_end[:, sd:]
+      arrays[f"logw__celltransition__{s:g}__{t:g}"] = logw
+      if np.isclose(t - s, days[1] - days[0]):
+        v5_diff = max(v5_diff, float(np.abs(z_end[:, sd:] - states["x_pred_shared"][src]).max()))
+  checks["V5_direct_h1_equals_states"] = v5_diff <= 1e-6
+
+  # the extrapolation model, rebuilt with its own frame (no training)
+  ex_saved = ad.read_zarr(run_dir / "extrapolation.anndata.zarr")
+  ex_meta = json.loads(ex_saved.uns["meta"])
+  t_holdout = float(ex_meta["t_holdout"])
+  ex_kw = {key: ex_meta["params"][key] for key in stvcr.DEFAULTS}
+  captured["train"], captured["push"] = None, []
+  result, meta = stvcr.extrapolation(adata, common.Bench(), outdir=str(run_dir), t_holdout=t_holdout, device="cpu",
+                                     stvcr_repo=args.stvcr_repo, **ex_kw)
+  train_ex, model_ex, spatial_scale_ex, t_origin_ex = captured["train"]
+  v6 = {
+    "x_pred_max_abs_diff": float(np.abs(result["X_pred"] - np.asarray(ex_saved.obsm["X_pred"], dtype=float)).max()),
+    "weights_max_abs_diff": float(np.abs(result["weights"] - ex_saved.obs["weight"].to_numpy(dtype=float)).max()),
+    "spatial_scale": {"recomputed": spatial_scale_ex, "saved": ex_meta["spatial_scale"]},
+    "same_source_cells": list(result["source_obs"]) == list(ex_saved.obs["source_obs"].astype(str)),
+  }
+  checks["V6_forecast_reproduced"] = (v6["x_pred_max_abs_diff"] <= 1e-4 and v6["weights_max_abs_diff"] <= 1e-7
+                                      and rel(spatial_scale_ex, ex_meta["spatial_scale"]) <= 1e-6 and v6["same_source_cells"])
+  train_rows = np.flatnonzero(~np.isclose(times, t_holdout))
+  z_ex = np.hstack([train_ex.obsm["X_spatial_aligned"], train_ex.obsm["X_gene_input"]])
+  for s in days[days < t_holdout]:
+    src_tr = common.cells_at(train_ex, s)
+    z_end, logw = original_push(model_ex, z_ex[src_tr], s - t_origin_ex, t_holdout - t_origin_ex, ex_kw["predict_batch"])
+    arrays[f"src__extrapolation__{s:g}"] = train_rows[src_tr]
+    arrays[f"extrapolation__dopri5__{s:g}__{t_holdout:g}"] = z_end[:, sd:]
+    arrays[f"logw__extrapolation__{s:g}__{t_holdout:g}"] = logw
+  np.savez_compressed(outdir / "stvcr_direct_states.npz", obs_names=np.array(adata.obs_names.astype(str), dtype=str),
+                      times=times, **arrays)
+  direct = {"V5_max_abs_diff": v5_diff, "V6": v6, "t_origin": t_origin_ct, "t_origin_extrapolation": t_origin_ex,
+            "keys": len(arrays)}
+  # the forecast checks do not change the status of the celltransition states
+  direct["status"] = "pass" if checks["V5_direct_h1_equals_states"] and checks["V6_forecast_reproduced"] else "fail"
 
 np.savez(
   outdir / "stvcr_states.npz",
@@ -180,6 +241,7 @@ report = {
     "min_rows_identical_support": min_support,
     "t_origin": t_origin,
   },
+  "direct": direct,
   "params_used": {k: params[k] for k in stvcr.DEFAULTS} | {"coupling_k": params["coupling_k"], "expression_weight": params["expression_weight"], "device": "cpu"},
   "files": {
     "model": {"path": str(run_dir / "stvcr_celltransition_model.pt"), "sha256": sha256(run_dir / "stvcr_celltransition_model.pt")},

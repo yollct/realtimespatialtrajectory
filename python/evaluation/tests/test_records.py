@@ -18,7 +18,8 @@ def test_availability_table():
   assert (reference["status"] == "not_available").all() and reference["blocker"].str.len().gt(20).all()
   m15 = table[table["metric_id"] == "M15"].iloc[0]
   assert m15["status"] == "excluded"
-  assert (table[table["metric_id"].str.startswith("PX")]["status"] == "computed").all()
+  assert (table[table["metric_id"].str.startswith(("PX", "DX"))]["status"] == "computed").all()
+  assert set(table[table["metric_id"].str.startswith("DP")]["metric_id"]) == {"DP01", "DP02", "DP03", "DP04"}
 
 
 def test_metric_row_schema_and_nulls():
@@ -48,6 +49,9 @@ def test_run_registry():
   assert "moscot" not in folders and "moscot" in cfg.EXCLUDED_RUNS
   assert folders["moscot_eps0.01"].method == "moscot"
   assert folders["random_transition"].role == "control"
+  main = {f"{r.method}/{r.config}" for r in cfg.RUNS if r.group == "main"}
+  assert main == {"socs/native", "moscot/native_eps0.01", "stvcr/native", "stories/fgw", "random_transition/native"}
+  assert folders["stories"].config == "cellrank" and folders["stories"].group == "supplementary"
 
 
 def test_smoke_three_timepoints():
