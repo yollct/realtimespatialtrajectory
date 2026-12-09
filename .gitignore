@@ -6,3 +6,4 @@ __pycache__/
 .DS_Store
 /data
 tools/SOCS
+tools/stVCR

@@ -1,128 +1,94 @@
-"""Predict the descendants of every cell with SOCS (Bryan, Farhi & Cleary 2025).
+"""SOCS task functions. Supported task: celltransition (native transport map).
 
-SOCS solves a fused unbalanced Gromov-Wasserstein problem for each pair of consecutive
-timepoints: expression distances between the two timepoints, and spatial distances within
-each of them. The map from one timepoint to the next becomes the rows of the coupling: row i
-spreads cell i over its predicted descendants at the next timepoint.
-
-SOCS builds dense n x n matrices per timepoint, so give it a few thousand cells per timepoint
-at most. It is not pip-installable: clone https://github.com/algo-bio-lab/SOCS and pass the
-clone as --socs_repo. It needs its own environment (torch, POT, fugw), not the one of this
-repository.
-
-Like any Gromov-Wasserstein method, SOCS cannot tell a section from its mirror image or
-rotation by the spatial term alone, so check the orientation of the maps.
+SOCS maps between two observed timepoints and has no dynamics to run forward, so it cannot
+predict an unobserved last timepoint: there is deliberately no extrapolation() here.
 """
 
-import argparse
 import os
 import sys
+import time
 import types
 
-import anndata as ad
 import numpy as np
-import scipy.sparse as sp
 
-METHOD_ID = "socs"
+from common import (PCA_KEY, SPATIAL_KEY, TIME_KEY, CouplingBuilder, cells_at,
+                    consecutive_pairs, make_output, topk_rows)
 
-parser = argparse.ArgumentParser(description=__doc__)
-parser.add_argument("--input", default="output/python/input.anndata.zarr")
-parser.add_argument("--output", default=f"output/python/{METHOD_ID}/prediction.anndata.zarr")
-parser.add_argument("--socs_repo", default="tools/SOCS", help="Clone of github.com/algo-bio-lab/SOCS.")
-parser.add_argument("--n_pcs", type=int, default=50, help="Number of PCs of `X_pca` used as expression.")
-parser.add_argument("--alpha", type=float, default=0.5, help="Expression vs geometry trade-off.")
-parser.add_argument("--epsilon", type=float, default=0.01, help="Entropic regularization.")
-parser.add_argument("--rho1", type=float, default=100.0, help="Unbalancedness of the rows.")
-parser.add_argument("--rho2", type=float, default=100.0, help="Unbalancedness of the columns.")
-parser.add_argument("--max_iters", type=int, default=1000, help="Outer iterations, all of which are run.")
-parser.add_argument("--solver", choices=["fugw_cpu", "fugw_gpu"], default="fugw_cpu")
-parser.add_argument(
-  "--coupling_k",
-  type=int,
-  default=50,
-  help="Entries kept per row of the coupling, renormalized to sum to 1.",
-)
-args = parser.parse_args()
+SUPPORTED = ("celltransition",)
+DEFAULT_REPO = os.environ.get("SOCS_REPO", "tools/SOCS")
 
-print("Reading input file", flush=True)
-adata = ad.read_zarr(args.input)
-missing = [key for key in ["time"] if key not in adata.obs] + [
-  key for key in ["spatial", "X_pca"] if key not in adata.obsm
-]
-if missing:
-  sys.exit(f"{args.input} lacks {', '.join(missing)}")
-time = adata.obs["time"].to_numpy(dtype=float)
-times = np.sort(np.unique(time))
-print(f"Found {len(times)} timepoints: {', '.join(map(str, times))}", flush=True)
-if len(times) < 2:
-  sys.exit(f"Need at least two timepoints, got {times}")
 
-print("Loading SOCS", flush=True)
-# socs/__init__.py also imports socs.analysis (diffxpy, shapely, ...), which the solver never
-# uses. Registering the package without running its __init__ needs only torch, POT and fugw.
-socs_dir = os.path.join(os.path.abspath(args.socs_repo), "socs")
-if not os.path.isfile(os.path.join(socs_dir, "ot", "socs_model.py")):
-  sys.exit(f"No socs/ot/socs_model.py in {args.socs_repo}: git clone https://github.com/algo-bio-lab/SOCS")
-package = types.ModuleType("socs")
-package.__path__ = [socs_dir]
-sys.modules["socs"] = package
-from socs.ot.socs_model import SOCSModel  # noqa: E402
+def import_socs_model(repo):
+    """SOCSModel from a clone of algo-bio-lab/SOCS, without socs/__init__ (see run_socs.py)."""
+    pkg_dir = os.path.join(os.path.abspath(repo), "socs")
+    if not os.path.isfile(os.path.join(pkg_dir, "ot", "socs_model.py")):
+        raise FileNotFoundError(f"no socs/ot/socs_model.py under {repo}; "
+                                "git clone https://github.com/algo-bio-lab/SOCS")
+    if "socs" not in sys.modules:
+        pkg = types.ModuleType("socs")
+        pkg.__path__ = [pkg_dir]
+        sys.modules["socs"] = pkg
+    from socs.ot.socs_model import SOCSModel
+    return SOCSModel
 
-# the expression is the first PCs; one "structure" for all cells switches the structural term off
-n_pcs = min(args.n_pcs, adata.obsm["X_pca"].shape[1])
-adata.obsm["socs_expr"] = np.ascontiguousarray(adata.obsm["X_pca"][:, :n_pcs], dtype=np.float64)
-adata.obs["socs_struct"] = "all"
-model = SOCSModel(
-  adata, time_key="time", spatial_key="spatial", expr_key="socs_expr", struct_key="socs_struct"
-)
 
-rows, cols, vals = [], [], []
-t_next = np.full(adata.n_obs, np.nan)
-for t0, t1 in zip(times[:-1], times[1:]):
-  source = np.flatnonzero(time == t0)
-  target = np.flatnonzero(time == t1)
-  print(f"Mapping time {t0:g} to {t1:g}: {len(source)} x {len(target)} cells", flush=True)
-  tmap = model.infer_map(
-    t0,
-    t1,
-    alpha=args.alpha,
-    epsilon=args.epsilon,
-    rho1=args.rho1,
-    rho2=args.rho2,
-    max_iters=args.max_iters,
-    struct_excl=[],
-    method=args.solver,
-    verbose=True,
-  )
-  tmap = np.asarray(tmap, dtype=np.float64)
-  if tmap.shape != (len(source), len(target)) or not np.isfinite(tmap).all():
-    sys.exit(f"SOCS returned a {tmap.shape} map with non-finite entries; try a larger --epsilon")
+def hill1(rows):
+    p = rows / np.maximum(rows.sum(axis=1, keepdims=True), 1e-300)
+    with np.errstate(divide="ignore", invalid="ignore"):
+        h = -np.where(p > 0, p * np.log(p), 0.0).sum(axis=1)
+    return np.exp(h)
 
-  # keep the k largest entries per row, and renormalize the row to sum to 1
-  k = min(args.coupling_k, len(target))
-  top = np.argpartition(-tmap, k - 1, axis=1)[:, :k]
-  top_vals = np.take_along_axis(tmap, top, axis=1)
-  row_sums = top_vals.sum(axis=1, keepdims=True)
-  top_vals = np.divide(top_vals, row_sums, out=np.zeros_like(top_vals), where=row_sums > 0)
-  rows.append(np.repeat(source, k))
-  cols.append(target[top.ravel()])
-  vals.append(top_vals.ravel())
-  t_next[source] = t1
 
-print("Writing output file", flush=True)
-coupling = sp.csr_matrix(
-  (np.concatenate(vals).astype(np.float32), (np.concatenate(rows), np.concatenate(cols))),
-  shape=(adata.n_obs, adata.n_obs),
-)
-coupling.eliminate_zeros()
-output = ad.AnnData(
-  obs={"t_next": t_next},
-  obsp={"coupling": coupling},
-  uns={
-    "dataset_id": adata.uns["dataset_id"],
-    "normalization_id": adata.uns["normalization_id"],
-    "method_id": METHOD_ID,
-  },
-)
-output.obs_names = adata.obs_names
-output.write_zarr(args.output)
+def celltransition(adata, bm, socs_repo=DEFAULT_REPO, n_pcs=50, struct_key="none", struct_excl=(),
+             alpha=0.5, epsilon=0.01, rho1=100.0, rho2=100.0, max_iters=1000,
+             solver="fugw_cpu", coupling_k=50, max_cells=20000, threads=None, device=None):
+    """One SOCS map per consecutive pair. Same defaults as run_socs.py.
+
+    device is accepted for a uniform CLI but not used: SOCS's device is set by solver
+    (fugw_cpu / fugw_gpu; the latter is a different solver that ignores rho2).
+
+    Returns (out, coupling, t_next) for common.finish_output.
+    """
+    import torch
+    torch.set_num_threads(threads or len(os.sched_getaffinity(0)))
+    SOCSModel = import_socs_model(socs_repo)
+
+    sizes = adata.obs.groupby(TIME_KEY).size()
+    if (sizes > max_cells).any():
+        raise SystemExit(f"timepoints larger than max_cells={max_cells}: {dict(sizes[sizes > max_cells])}")
+
+    n_pcs = min(n_pcs, adata.obsm[PCA_KEY].shape[1])
+    adata.obsm["_socs_expr"] = np.ascontiguousarray(adata.obsm[PCA_KEY][:, :n_pcs], dtype=np.float64)
+    adata.obs["_socs_struct"] = "all" if str(struct_key).lower() == "none" else adata.obs[struct_key].astype(str)
+
+    model = SOCSModel(adata, time_key=TIME_KEY, spatial_key=SPATIAL_KEY,
+                      expr_key="_socs_expr", struct_key="_socs_struct")
+    builder = CouplingBuilder(adata)
+    row_mass, hill, kept = (np.full(adata.n_obs, np.nan) for _ in range(3))
+    pairs = {}
+    with bm.phase("fit"):
+        for t0, t1 in consecutive_pairs(adata):
+            src, tgt = cells_at(adata, t0), cells_at(adata, t1)
+            t_start = time.perf_counter()
+            tmap = np.asarray(model.infer_map(t0, t1, alpha=alpha, epsilon=epsilon, rho1=rho1,
+                                              rho2=rho2, max_iters=max_iters,
+                                              struct_excl=list(struct_excl), method=solver),
+                              dtype=np.float64)
+            if tmap.shape != (len(src), len(tgt)) or not np.isfinite(tmap).all():
+                raise RuntimeError(f"{t0}->{t1}: non-finite SOCS map; try a larger epsilon")
+            row_mass[src] = tmap.sum(axis=1) * len(src)
+            hill[src] = hill1(tmap)
+            block, kept[src] = topk_rows(tmap, coupling_k)
+            builder.add(src, tgt, block, t1)
+            pairs[f"{t0:g}->{t1:g}"] = {"n_t0": len(src), "n_t1": len(tgt),
+                                        "wall_s": round(time.perf_counter() - t_start, 2),
+                                        "median_hill1": float(np.median(hill[src]))}
+            print(f"[socs] {t0:g}->{t1:g}: {pairs[f'{t0:g}->{t1:g}']}")
+
+    out = make_output(adata, "socs")
+    out.obs["socs_row_mass"], out.obs["socs_hill1"], out.obs["coupling_mass_kept"] = row_mass, hill, kept
+    out.uns["socs"] = {"params": dict(n_pcs=n_pcs, struct_key=struct_key, alpha=alpha, epsilon=epsilon,
+                                      rho1=rho1, rho2=rho2, max_iters=max_iters, solver=solver,
+                                      coupling_k=coupling_k), "pairs": pairs}
+    bm.record(alpha=alpha, epsilon=epsilon, max_iters=max_iters, solver=solver)
+    return out, builder.build(), builder.t_next
