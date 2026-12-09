@@ -1,12 +1,12 @@
 """Score a cell transition matrix: where does each cell go at the next timepoint? Higher is better.
 
 Metrics:
-  same_label        share of the mass of a row that lands on cells of the same tissue,
-                    averaged over the cells that have a next timepoint. Tissues persist
-                    between consecutive days, so a good map keeps most mass in-tissue.
-  spatial_rigid_r2  per pair of timepoints: fit a rotation, scale and translation from the
-                    positions of the cells to the mean position of their descendants; R^2 of
-                    that fit, averaged over pairs (weighted by cells). A map that keeps the
+  transition_accuracy  share of the mass of a row that lands on cells of the same tissue,
+                       averaged over the cells that have a next timepoint. Tissues persist
+                       between consecutive days, so a good map keeps most mass in-tissue.
+  neighborhood_similarity  per pair of timepoints: fit a rotation, scale and translation from the
+                           positions of the cells to the mean position of their descendants; R^2 of
+                           that fit, averaged over pairs (weighted by cells). A map that keeps the
                     layout of the embryo scores near 1, whatever frame each section is in.
   rows_covered      share of the cells with a next timepoint whose row has any mass.
 """
@@ -64,7 +64,7 @@ for t in np.unique(time[has_next]):
 spatial_rigid_r2 = float(np.average(r2s, weights=weights)) if r2s else 0.0
 
 metrics = {
-  "label_accuracy": same_label,
+  "transition_accuracy": same_label,
   "neighborhood_similarity": spatial_rigid_r2,
   "rows_covered": float(rows.sum() / max(has_next.sum(), 1)),
 }

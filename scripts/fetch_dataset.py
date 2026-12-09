@@ -11,7 +11,7 @@ import shutil
 import lamindb as ln
 
 # the mouse pancreas atlas test dataset, as in `info.test_resources` of the template
-UID = "RCzdRraGSJoykk200000"
+UID = "" #enter your lamindb UID here
 DEST = "data/stereoseq_mouseembryo_anndata.zarr"
 
 artifact = ln.Artifact.get(UID)
