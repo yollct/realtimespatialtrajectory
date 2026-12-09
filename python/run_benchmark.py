@@ -9,7 +9,7 @@ The dataset is the Stereo-seq mouse embryo atlas (E9.5 to E16.5). Three tasks:
   extrapolation     every tool is trained without the last timepoint (E16.5) and predicts its
                     cells (expression and, if it can, positions)
 
-Each trajectory tool (SOCS, STORIES, stVCR) runs every task its module lists in SUPPORTED, in
+Each trajectory tool (SOCS, STORIES, stVCR, and moscot as a baseline) runs every task its module lists in SUPPORTED, in
 its own environment (tools/envs/<tool>), through python/run_task.py. A tool whose environment
 is missing is skipped, and a tool that fails is reported but does not stop the others.
 
@@ -58,6 +58,8 @@ tools = {
   "socs": {"python": envs / "socs/bin/python", "params": {"socs_repo": "tools/SOCS", "max_iters": 1000}},
   "stories": {"python": envs / "stories/bin/python", "params": {"max_iter": 10_000}},
   "stvcr": {"python": envs / "stvcr/bin/python", "params": {"stvcr_repo": "tools/stVCR", "n_epochs": 2000}},
+  # baseline: optimal transport (fused Gromov-Wasserstein with the positions), as moscot ships it
+  "moscot": {"python": envs / "moscot/bin/python", "params": {}},
 }
 if cli.quick:
   tools["socs"]["params"]["max_iters"] = 20
@@ -189,8 +191,9 @@ for tool, spec in tools.items():
 traj_scores, status = [], []
 for method_id, python, params in runs:
   for task in [t for t in cli.tasks if t in supported(method_id)]:
-    (traj / method_id).mkdir(exist_ok=True)
-    prediction = traj / method_id / f"{task}.anndata.zarr"
+    method_dir = traj / method_id
+    method_dir.mkdir(parents=True, exist_ok=True)
+    prediction = method_dir / f"{task}.anndata.zarr"
     extra = {"t_holdout": t_holdout} if task == "extrapolation" else {}
     ok = run(
       "run_task.py",
@@ -200,12 +203,12 @@ for method_id, python, params in runs:
       task=task,
       input=traj / "input.anndata.zarr",
       output=prediction,
-      outdir=traj / method_id,
+      outdir=method_dir,
       param=[f"{k}={v}" for k, v in params.items()],
       **extra,
     )
     if ok:
-      score_file = traj / method_id / f"{task}.score.json"
+      score_file = method_dir / f"{task}.score.json"
       ok = run(
         f"metrics/{task}.py",
         check=False,
@@ -222,15 +225,20 @@ print(f"\n{status.to_string(index=False)}")
 if traj_scores:
   scores = long_table(traj_scores)
   scores.to_csv(traj / "scores.csv", index=False)
-  for task, better in [("celltransition", "higher"), ("extrapolation", "lower")]:
-    table = scores[scores["task_id"] == task].pivot(index="method_id", columns="metric_id", values="metric_value")
-    if len(table):
-      print(f"\n{task} ({better} is better)\n{table.round(3).to_string()}")
+  for task, better in [
+    ("celltransition", "higher is better; descendant_distance_*: lower is better; effective_descendants: descriptive"),
+    ("extrapolation", "lower is better"),
+  ]:
+    task_scores = scores[scores["task_id"] == task]
+    if not len(task_scores):
+      continue
+    table = task_scores.pivot(index="method_id", columns="metric_id", values="metric_value")
+    print(f"\n{task} ({better})\n{table.round(3).to_string()}")
     # sanity checks on the controls
     if task == "celltransition" and "random_transition" in table.index:
       for method_id in table.index.drop("random_transition"):
-        if not table.loc[method_id, "same_label"] > table.loc["random_transition", "same_label"]:
-          print(f"WARNING: {method_id} does not beat random_transition on same_label")
+        if not table.loc[method_id, "transition_accuracy"] > table.loc["random_transition", "transition_accuracy"]:
+          print(f"WARNING: {method_id} does not beat random_transition on transition_accuracy")
     if task == "extrapolation" and "true_cells" in table.index:
       for method_id in table.index.drop("true_cells"):
         if not table.loc[method_id, "w_expression"] > table.loc["true_cells", "w_expression"]:
