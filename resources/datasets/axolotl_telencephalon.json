@@ -1,0 +1,28 @@
+{
+  "dataset_id": "axolotl_telencephalon",
+  "dataset_name": "Stereo-seq axolotl telencephalon development (ARTISTA)",
+  "dataset_url": "https://db.cngb.org/stomics/artista/",
+  "dataset_reference": "10.1126/science.abp9444",
+  "dataset_summary": "Stereo-seq spatial transcriptomics of the axolotl telencephalon, from larval stage 44 to adult and metamorphosis.",
+  "dataset_organism": "ambystoma_mexicanum",
+  "path": "data/axolotl_development_anndata.zarr",
+  "time_key": "Batch",
+  "_timepoints_note": "Order from the user: 44, 54, 57, juvenile, adult, metamorphosis. Injury_control is the juvenile section. Times are ranks (equal steps), not ages: replace with real ages if known.",
+  "timepoints": {
+    "Stage44_telencephalon_rep2_FP200000239BL_E4": 1,
+    "Stage54_telencephalon_rep2_DP8400015649BRD6_2": 2,
+    "Stage57_telencephalon_rep2_DP8400015649BRD5_1": 3,
+    "Injury_control_FP200000239BL_E3": 4,
+    "Batch1_Adult_telencephalon_rep2_DP8400015234BLA3_1": 5,
+    "Meta_telencephalon_rep1_DP8400015234BLB2_1": 6
+  },
+  "label_key": "Annotation",
+  "counts_layer": "counts",
+  "spatial_key": "spatial",
+  "drop_labels": ["Unknown"],
+  "test_timepoint": "Stage57_telencephalon_rep2_DP8400015649BRD5_1",
+  "extrapolation_timepoint": "Meta_telencephalon_rep1_DP8400015234BLB2_1",
+  "cells_per_timepoint": {"full": 1000, "quick": 100},
+  "label_mapping": "resources/label_mapping_axolotl_telencephalon.csv",
+  "output": {"full": "output/axolotl_telencephalon", "quick": "output/axolotl_telencephalon_quick"}
+}

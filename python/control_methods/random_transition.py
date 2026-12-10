@@ -1,5 +1,5 @@
 """Negative control for celltransition: each cell maps evenly onto k random cells of the next
-timepoint."""
+timepoint. k=2 by default, close to the 1-2 effective descendants of the methods."""
 
 import numpy as np
 import scipy.sparse as sp
@@ -9,7 +9,7 @@ from common import CouplingBuilder, cells_at, consecutive_pairs, make_output
 SUPPORTED = ("celltransition",)
 
 
-def celltransition(adata, bm, coupling_k=50, seed=0):
+def celltransition(adata, bm, coupling_k=2, seed=0):
   rng = np.random.default_rng(seed)
   builder = CouplingBuilder(adata)
   for t0, t1 in consecutive_pairs(adata):

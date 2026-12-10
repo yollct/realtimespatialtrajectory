@@ -1,0 +1,12 @@
+# Label mapping of the axolotl telencephalon (ARTISTA), for transition_accuracy_mapped.
+# STARTER ONLY: the "Immature X -> X" maturation edges, which are unambiguous. Neuroblast
+# (dNBL1-5, tlNBL) and ependymoglia (dEGC, wntEGC, sfrpEGC, ribEGC) edges still need to be added.
+# status allowed: counts as correct. status uncertain: not scored. Any pair not listed is
+# forbidden, except keeping the same label. Directed, not chained.
+ancestor,descendant,status
+Immature CMPN,CMPN,allowed
+Immature MSN,MSN,allowed
+Immature cckIN,cckIN,allowed
+Immature dpEX,dpEX,allowed
+Immature mpEX,mpEX,allowed
+Immature nptxEX,nptxEX,allowed

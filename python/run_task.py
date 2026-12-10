@@ -52,6 +52,7 @@ def main():
   # which re-imports this script
   parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
   parser.add_argument("--method", required=True)
+  parser.add_argument("--method_id", default=None, help="Name of the result (default: --method), to run one module twice.")
   parser.add_argument("--task", required=True, choices=["celltransition", "extrapolation"])
   parser.add_argument("--input", required=True)
   parser.add_argument("--output", required=True)
@@ -105,7 +106,7 @@ def main():
     x_pred = np.asarray(prediction["X_pred"], dtype=np.float64)
     n = len(x_pred)
     weights = np.asarray(prediction.get("weights", np.full(n, 1.0 / n)), dtype=np.float64)
-    out = common.make_output(adata[:0], args.method)
+    out = common.make_output(adata[:0], args.method_id or args.method)
     out = ad.AnnData(
       obs=pd.DataFrame(
         {
@@ -121,7 +122,7 @@ def main():
       out.obsm["xy_pred"] = np.asarray(prediction["xy_pred"], dtype=np.float64)
     out.uns["meta"] = meta
 
-  out.uns["method_id"] = args.method
+  out.uns["method_id"] = args.method_id or args.method
   out.uns["task_id"] = args.task
   out.uns["benchmark"] = bm.summary()
   common.jsonable_uns(out)

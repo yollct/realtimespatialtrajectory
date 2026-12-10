@@ -1,0 +1,20 @@
+{
+  "dataset_id": "stereoseq_mouseembryo",
+  "dataset_name": "Stereo-seq mouse embryo atlas",
+  "dataset_url": "https://db.cngb.org/stomics/mosta/",
+  "dataset_reference": "10.1016/j.cell.2022.04.003",
+  "dataset_summary": "Stereo-seq spatial transcriptomics of mouse embryos from E9.5 to E16.5.",
+  "dataset_organism": "mus_musculus",
+  "path": "data/stereoseq_mouseembryo_anndata.zarr",
+  "time_key": "timepoint",
+  "timepoints": {"E9.5": 9.5, "E10.5": 10.5, "E11.5": 11.5, "E12.5": 12.5, "E13.5": 13.5, "E14.5": 14.5, "E15.5": 15.5, "E16.5": 16.5},
+  "label_key": "annotation",
+  "counts_layer": "count",
+  "spatial_key": "spatial",
+  "drop_labels": [],
+  "test_timepoint": "E12.5",
+  "extrapolation_timepoint": "E16.5",
+  "cells_per_timepoint": {"full": 1000, "quick": 100},
+  "label_mapping": "resources/label_mapping_stereoseq_mouseembryo.csv",
+  "output": {"full": "output/python", "quick": "output/python_quick"}
+}

@@ -1,0 +1,115 @@
+# Label mapping of the Stereo-seq mouse embryo atlas, for transition_accuracy_mapped
+# (python/metrics/celltransition.py, or run_benchmark.py --label_mapping <this file>).
+# status allowed: a differentiation edge, counts as correct. status uncertain: plausible but
+# unsettled, not scored either way. Any pair not listed is forbidden, except keeping the same
+# label, which is always allowed. Directed (ancestor at day t, descendant at day t+1), not chained.
+ancestor,descendant,status
+AGM,Blood vessel,allowed
+AGM,Urogenital ridge,allowed
+AGM,Kidney,allowed
+AGM,Adrenal gland,allowed
+AGM,Ovary,allowed
+Mesenchyme,Head mesenchyme,allowed
+Mesenchyme,Connective tissue,allowed
+Mesenchyme,Cartilage primordium,allowed
+Mesenchyme,Branchial arch,allowed
+Mesenchyme,Smooth muscle,allowed
+Mesenchyme,Blood vessel,allowed
+Mesenchyme,Mesothelium,allowed
+Mesenchyme,Mesentery,allowed
+Neural crest,Dorsal root ganglion,allowed
+Neural crest,Sympathetic nerve,allowed
+Neural crest,Facial nerve,allowed
+Neural crest,Adrenal gland,allowed
+Neural crest,Branchial arch,allowed
+Neural crest,Head mesenchyme,allowed
+Neural crest,Cartilage primordium,allowed
+Neural crest,Jaw and tooth,allowed
+Neural crest,Meninges,allowed
+Sclerotome,Cartilage primordium,allowed
+Sclerotome,Cartilage,allowed
+Sclerotome,Bone,allowed
+Sclerotome,Connective tissue,allowed
+Dermomyotome,Muscle,allowed
+Dermomyotome,Connective tissue,allowed
+Branchial arch,Jaw and tooth,allowed
+Branchial arch,Cartilage primordium,allowed
+Branchial arch,Cartilage,allowed
+Branchial arch,Bone,allowed
+Branchial arch,Muscle,allowed
+Branchial arch,Thymus,allowed
+Branchial arch,Connective tissue,allowed
+Head mesenchyme,Cartilage primordium,allowed
+Head mesenchyme,Cartilage,allowed
+Head mesenchyme,Bone,allowed
+Head mesenchyme,Meninges,allowed
+Head mesenchyme,Connective tissue,allowed
+Head mesenchyme,Jaw and tooth,allowed
+Head mesenchyme,Muscle,allowed
+Surface ectoderm,Epidermis,allowed
+Surface ectoderm,Olfactory epithelium,allowed
+Surface ectoderm,Inner ear,allowed
+Surface ectoderm,Jaw and tooth,allowed
+Surface ectoderm,Submandibular gland,allowed
+Primitive gut tube,GI tract,allowed
+Primitive gut tube,Liver,allowed
+Primitive gut tube,Pancreas,allowed
+Primitive gut tube,Lung primordium,allowed
+Primitive gut tube,Lung,allowed
+Primitive gut tube,Mucosal epithelium,allowed
+Lung primordium,Lung,allowed
+Urogenital ridge,Kidney,allowed
+Urogenital ridge,Ovary,allowed
+Urogenital ridge,Adrenal gland,allowed
+Urogenital ridge,Mesothelium,allowed
+Brain,Choroid plexus,allowed
+Cartilage primordium,Cartilage,allowed
+Cartilage primordium,Bone,allowed
+Cartilage,Bone,allowed
+Connective tissue,Adipose tissue,allowed
+Connective tissue,Smooth muscle,allowed
+Connective tissue,Cartilage primordium,allowed
+Mesentery,Connective tissue,allowed
+Mesentery,Mesothelium,allowed
+Mesothelium,Connective tissue,allowed
+Mesothelium,Smooth muscle,allowed
+Jaw and tooth,Bone,allowed
+GI tract,Mucosal epithelium,allowed
+GI tract,Smooth muscle,allowed
+AGM,Liver,uncertain
+Mesenchyme,Muscle,uncertain
+Mesenchyme,Adipose tissue,uncertain
+Mesenchyme,Meninges,uncertain
+Neural crest,Epidermis,uncertain
+Neural crest,Heart,uncertain
+Neural crest,Smooth muscle,uncertain
+Notochord,Cartilage primordium,uncertain
+Notochord,Cartilage,uncertain
+Notochord,Bone,uncertain
+Notochord,Connective tissue,uncertain
+Notochord,Spinal cord,uncertain
+Sclerotome,Smooth muscle,uncertain
+Sclerotome,Blood vessel,uncertain
+Dermomyotome,Adipose tissue,uncertain
+Dermomyotome,Blood vessel,uncertain
+Branchial arch,Facial nerve,uncertain
+Branchial arch,Mucosal epithelium,uncertain
+Head mesenchyme,Adipose tissue,uncertain
+Head mesenchyme,Smooth muscle,uncertain
+Surface ectoderm,Mucosal epithelium,uncertain
+Primitive gut tube,Thymus,uncertain
+Lung primordium,Mucosal epithelium,uncertain
+Urogenital ridge,Connective tissue,uncertain
+Brain,Cavity,uncertain
+Brain,Facial nerve,uncertain
+Spinal cord,Brain,uncertain
+Spinal cord,Dorsal root ganglion,uncertain
+Heart,Blood vessel,uncertain
+Heart,Smooth muscle,uncertain
+Blood vessel,Heart,uncertain
+Blood vessel,Smooth muscle,uncertain
+Connective tissue,Bone,uncertain
+Connective tissue,Cartilage,uncertain
+Connective tissue,Muscle,uncertain
+Connective tissue,Meninges,uncertain
+Mucosal epithelium,GI tract,uncertain

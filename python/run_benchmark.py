@@ -1,12 +1,13 @@
 """Run the whole benchmark on one dataset: split, methods, controls and metrics.
 
-The dataset is the Stereo-seq mouse embryo atlas (E9.5 to E16.5). Three tasks:
+The dataset is described by a config in resources/datasets/ (--dataset); the default is the
+Stereo-seq mouse embryo atlas (E9.5 to E16.5). Three tasks:
 
   label_projection  the cells of one timepoint are held out, and methods predict their tissue
                     from the other timepoints
   celltransition    every tool maps each cell onto its descendants at the next timepoint
                     (a cells x cells transition matrix)
-  extrapolation     every tool is trained without the last timepoint (E16.5) and predicts its
+  extrapolation     every tool is trained without the last timepoint (mouse: E16.5) and predicts its
                     cells (expression and, if it can, positions)
 
 Each trajectory tool (SOCS, STORIES, stVCR, and moscot as a baseline) runs every task its module lists in SUPPORTED, in
@@ -19,6 +20,7 @@ Every step is a separate script that reads and writes files, so that each one ca
     uv run scripts/fetch_dataset.py
     uv run python/run_benchmark.py           # full settings
     uv run python/run_benchmark.py --quick   # few cells and iterations, to test the wiring
+    uv run python/run_benchmark.py --dataset axolotl_telencephalon --quick   # another dataset
 """
 
 import argparse
@@ -35,15 +37,38 @@ parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.R
 parser.add_argument("--quick", action="store_true", help="Few cells and iterations: checks that everything runs.")
 parser.add_argument("--tools", nargs="*", default=None, help="Only these trajectory tools (default: all).")
 parser.add_argument("--tasks", nargs="*", default=["celltransition", "extrapolation"])
+parser.add_argument(
+  "--dataset",
+  default="stereoseq_mouseembryo",
+  help="A dataset config: its id (resources/datasets/<id>.json) or a path to one. Default: the mouse atlas.",
+)
+parser.add_argument(
+  "--label_mapping",
+  default=None,
+  help="CSV (columns ancestor,descendant,status) of allowed and uncertain label transitions, for "
+  "transition_accuracy_mapped. Default: the dataset config's label_mapping; 'none' to leave it out.",
+)
 cli = parser.parse_args()
 
-dataset = "data/stereoseq_mouseembryo_anndata.zarr"
-# the full dataset has 520,815 cells: develop on a stratified subsample
-cells_per_timepoint = 100 if cli.quick else 1000
-test_timepoint = "E12.5"  # label projection
-extrapolation_timepoint = "E16.5"  # the last timepoint: trained without, then predicted
-t_holdout = float(extrapolation_timepoint.lstrip("E"))
-out = Path("output/python_quick" if cli.quick else "output/python")
+config_path = Path(cli.dataset if cli.dataset.endswith(".json") else f"resources/datasets/{cli.dataset}.json")
+if not config_path.is_file():
+  sys.exit(f"--dataset {cli.dataset}: no config {config_path}")
+config = json.loads(config_path.read_text())
+mode = "quick" if cli.quick else "full"
+label_mapping = cli.label_mapping or config.get("label_mapping")
+if label_mapping == "none":
+  label_mapping = None
+if label_mapping and not Path(label_mapping).is_file():
+  sys.exit(f"label mapping {label_mapping}: no such file")
+cli.label_mapping = label_mapping
+
+# develop on a stratified subsample: the same number of cells per timepoint
+cells_per_timepoint = config["cells_per_timepoint"][mode]
+test_timepoint = config["test_timepoint"]  # label projection
+extrapolation_timepoint = config["extrapolation_timepoint"]  # trained without, then predicted
+t_holdout = float(config["timepoints"][extrapolation_timepoint])
+out = Path(config.get("output", {}).get(mode, f"output/{config['dataset_id']}{'_quick' if cli.quick else ''}"))
+print(f"Dataset {config['dataset_id']} ({config_path}), {mode} settings, writing to {out}", flush=True)
 out.mkdir(parents=True, exist_ok=True)
 traj = out / "trajectory"
 traj.mkdir(exist_ok=True)
@@ -67,8 +92,17 @@ if cli.quick:
   tools["stvcr"]["params"]["n_epochs"] = 20
 # controls run in this environment
 # random_transition: negative control for celltransition
+# oracle_label, oracle_spatial: positive controls for celltransition, one module in two modes (both disabled for now)
+#   (control_methods/oracle_transition.py, which reads labels, mapping and positions)
 # true_cells: positive control for extrapolation (it reads the held-out cells)
-controls = ["random_transition", "true_cells"]
+# id -> (module, parameters)
+controls = {
+  "random_transition": ("random_transition", {}),
+  # "oracle_label": ("oracle_transition", {"mode": "label"}),  # disabled for now
+  # "oracle_spatial": ("oracle_transition", {"mode": "spatial"}),  # disabled for now
+  "true_cells": ("true_cells", {}),
+}
+DISABLED = {"oracle_label", "oracle_spatial"}  # earlier scores of these are dropped from scores.csv
 
 
 def run(script, python=sys.executable, check=True, **arguments):
@@ -116,8 +150,8 @@ def long_table(score_files):
 # ---- data ----------------------------------------------------------------------------------
 
 run(
-  "data_processors/process_stereoseq_mouseembryo.py",
-  input=dataset,
+  "data_processors/process_dataset.py",
+  config=config_path,
   cells_per_timepoint=cells_per_timepoint,
   test_timepoint=test_timepoint,
   output_train=out / "train.anndata.zarr",
@@ -179,18 +213,22 @@ print("\nThe controls bracket the method.")
 
 # ---- celltransition and extrapolation ------------------------------------------------------
 
-runs = [(c, sys.executable, {}) for c in controls]
+runs = []
+for control_id, (module, params) in controls.items():
+  if module == "oracle_transition" and cli.label_mapping:
+    params = {**params, "label_mapping": cli.label_mapping}
+  runs.append((control_id, module, sys.executable, params))
 for tool, spec in tools.items():
   if cli.tools is not None and tool not in cli.tools:
     continue
   if not spec["python"].exists():
     print(f"\n{spec['python']} not found: skipping {tool}, see the README to set it up", flush=True)
     continue
-  runs.append((tool, spec["python"], spec["params"]))
+  runs.append((tool, tool, spec["python"], spec["params"]))
 
 traj_scores, status = [], []
-for method_id, python, params in runs:
-  for task in [t for t in cli.tasks if t in supported(method_id)]:
+for method_id, module, python, params in runs:
+  for task in [t for t in cli.tasks if t in supported(module)]:
     method_dir = traj / method_id
     method_dir.mkdir(parents=True, exist_ok=True)
     prediction = method_dir / f"{task}.anndata.zarr"
@@ -199,7 +237,8 @@ for method_id, python, params in runs:
       "run_task.py",
       python=python,
       check=False,
-      method=method_id,
+      method=module,
+      method_id=method_id,
       task=task,
       input=traj / "input.anndata.zarr",
       output=prediction,
@@ -209,12 +248,14 @@ for method_id, python, params in runs:
     )
     if ok:
       score_file = method_dir / f"{task}.score.json"
+      mapping = {"label_mapping": cli.label_mapping} if task == "celltransition" and cli.label_mapping else {}
       ok = run(
         f"metrics/{task}.py",
         check=False,
         input=traj / "input.anndata.zarr",
         input_prediction=prediction,
         output=score_file,
+        **mapping,
       )
       if ok:
         traj_scores.append(score_file)
@@ -224,9 +265,19 @@ status = pd.DataFrame(status)
 print(f"\n{status.to_string(index=False)}")
 if traj_scores:
   scores = long_table(traj_scores)
+  # keep the earlier scores of the (method, task) pairs this run did not redo, e.g. after --tools
+  previous = traj / "scores.csv"
+  if previous.exists():
+    old = pd.read_csv(previous)
+    redone = set(zip(scores["method_id"], scores["task_id"]))
+    old = old[[(m, t) not in redone for m, t in zip(old["method_id"], old["task_id"])]]
+    old = old[~old["method_id"].isin(DISABLED)]  # controls switched off since
+    if len(old):
+      print(f"\nKeeping earlier scores of {sorted(set(zip(old['method_id'], old['task_id'])))}", flush=True)
+      scores = pd.concat([old, scores], ignore_index=True)
   scores.to_csv(traj / "scores.csv", index=False)
   for task, better in [
-    ("celltransition", "higher is better; descendant_distance_*: lower is better; effective_descendants: descriptive"),
+    ("celltransition", "higher is better; descendant_distance_*: lower is better, _lower/_upper are its tightest/random range for that map; effective_descendants: descriptive"),
     ("extrapolation", "lower is better"),
   ]:
     task_scores = scores[scores["task_id"] == task]
@@ -235,10 +286,13 @@ if traj_scores:
     table = task_scores.pivot(index="method_id", columns="metric_id", values="metric_value")
     print(f"\n{task} ({better})\n{table.round(3).to_string()}")
     # sanity checks on the controls
-    if task == "celltransition" and "random_transition" in table.index:
-      for method_id in table.index.drop("random_transition"):
-        if not table.loc[method_id, "transition_accuracy"] > table.loc["random_transition", "transition_accuracy"]:
-          print(f"WARNING: {method_id} does not beat random_transition on transition_accuracy")
+    if task == "celltransition" and "random_transition" in table.index and "transition_accuracy_mapped" in table:
+      for method_id in table.index.drop([c for c in controls if c in table.index]):
+        if not table.loc[method_id, "transition_accuracy_mapped"] > table.loc["random_transition", "transition_accuracy_mapped"]:
+          print(f"WARNING: {method_id} does not beat random_transition on transition_accuracy_mapped")
+        for oracle, metric in [("oracle_label", "transition_accuracy_mapped")]:  # , ("oracle_spatial", "neighborhood_similarity")
+          if oracle in table.index and metric in table and table.loc[method_id, metric] > table.loc[oracle, metric]:
+            print(f"WARNING: {method_id} beats {oracle} on {metric}")
     if task == "extrapolation" and "true_cells" in table.index:
       for method_id in table.index.drop("true_cells"):
         if not table.loc[method_id, "w_expression"] > table.loc["true_cells", "w_expression"]:

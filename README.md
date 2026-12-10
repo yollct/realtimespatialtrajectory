@@ -10,7 +10,7 @@ The repository has two parts:
 ```
 scripts/fetch_dataset.py                           LaminDB -> data/stereoseq_mouseembryo_anndata.zarr
 python/
-  data_processors/process_stereoseq_mouseembryo.py dataset -> train, test, solution (+ input for trajectories)
+  data_processors/process_dataset.py      dataset config -> train, test, solution (+ input for trajectories)
   methods/logistic_regression.py                   train, test -> predicted labels
   methods/socs.py                                  input -> coupling (own environment)
   methods/stories.py                               input -> coupling (own environment)
@@ -82,7 +82,7 @@ Make a small input (here 200 cells per timepoint), then run both methods:
 
 ```bash
 T=output/python/trajectory_test
-uv run python/data_processors/process_stereoseq_mouseembryo.py --cells_per_timepoint 200 \
+uv run python/data_processors/process_dataset.py --config resources/datasets/stereoseq_mouseembryo.json --cells_per_timepoint 200 \
   --output_input $T/input.anndata.zarr --output_train $T/train.anndata.zarr \
   --output_test $T/test.anndata.zarr --output_solution $T/solution.anndata.zarr
 
